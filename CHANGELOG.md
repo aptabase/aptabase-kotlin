@@ -1,3 +1,7 @@
+## 0.2.0
+
+* Add `trackError` to report errors to the `Errors` page of the dashboard
+
 ## 0.1.0
 
 * Compile the library against API level 37 (Android 17) — fixes #13

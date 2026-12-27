@@ -3,7 +3,7 @@
 > Open-source, privacy-first analytics SDK for Android apps. GDPR-compliant, no cookies, no personal data collection.
 
 Package: `com.github.aptabase:aptabase-kotlin`
-Install: `implementation("com.github.aptabase:aptabase-kotlin:0.1.0")`
+Install: `implementation("com.github.aptabase:aptabase-kotlin:0.2.0")`
 Repo: https://github.com/aptabase/aptabase-kotlin
 
 ## Overview
@@ -40,7 +40,7 @@ dependencyResolutionManagement {
 Add the dependency in your module-level `build.gradle.kts`:
 
 ```kotlin
-implementation("com.github.aptabase:aptabase-kotlin:0.1.0")
+implementation("com.github.aptabase:aptabase-kotlin:0.2.0")
 ```
 
 ## Initialization
@@ -94,6 +94,23 @@ Aptabase.instance.trackEvent("purchase_completed",
     )
 )
 ```
+
+## Report Errors (beta)
+
+Reports appear on the `Errors` page of the dashboard.
+
+```kotlin
+try {
+    doSomething()
+} catch (e: Exception) {
+    Aptabase.instance.trackError(e) // severity "error", kind "handled"
+    // Aptabase.instance.trackError(e, fatal = true) → severity "fatal", kind "crash"
+}
+```
+
+- Never throws and doesn't block. It returns a `Future` that completes once delivery was attempted.
+- Errors tracked before `initialize` are ignored.
+- Uncaught exceptions are not captured automatically. Call it from `Thread.setDefaultUncaughtExceptionHandler`, wait for the future with a timeout, then call the previous handler.
 
 ## Configuration
 
