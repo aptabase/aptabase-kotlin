@@ -16,6 +16,8 @@ import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.FutureTask
 
 data class InitOptions(
     val host: String? = null,
@@ -24,13 +26,15 @@ data class InitOptions(
 )
 
 class Aptabase private constructor() {
-  private val SDK_VERSION = "aptabase-kotlin@0.1.0"
+  private val SDK_VERSION = "aptabase-kotlin@0.2.0"
   private val SESSION_TIMEOUT: Long = TimeUnit.HOURS.toMillis(1)
+  private val ERROR_REQUEST_TIMEOUT = TimeUnit.SECONDS.toMillis(10).toInt()
   private var appKey: String? = null
   private var sessionId = UUID.randomUUID()
   private var env: EnvironmentInfo? = null
   private var lastTouched = Date()
   private var apiURL: String? = null
+  private val errorDispatcher = ErrorDispatcher<Map<String, Any>> { sendError(it) }
   private val threadPool = Executors.newFixedThreadPool(5)
 
   init {
@@ -69,17 +73,11 @@ class Aptabase private constructor() {
     appKey?.let { appKey ->
       env?.let { env ->
         apiURL?.let { apiURL ->
-          val now = Date()
-          if (now.time - lastTouched.time > SESSION_TIMEOUT) {
-            sessionId = UUID.randomUUID()
-          }
-
-          lastTouched = now
-
+          val sessionId = evalSessionId()
           val body = JSONObject(
             mapOf(
               "timestamp" to dateFormatter.format(Date()),
-              "sessionId" to sessionId.toString().lowercase(),
+              "sessionId" to sessionId,
               "eventName" to eventName,
               "systemProps" to mapOf(
                 "isDebug" to env.isDebug,
@@ -130,6 +128,67 @@ class Aptabase private constructor() {
         }
       }
     }
+  }
+
+  /**
+   * Reports an error to the Errors page of the dashboard.
+   *
+   * It never throws and doesn't block. The returned future completes once delivery was attempted,
+   * so you only need it to wait for the report when the app is about to be terminated.
+   *
+   * @param fatal marks the error as one the app can't recover from.
+   */
+  @JvmOverloads
+  fun trackError(throwable: Throwable, fatal: Boolean = false): Future<*> {
+    val env = env
+    if (appKey == null || env == null || apiURL == null) {
+      return FutureTask({}, null).apply { run() }
+    }
+
+    return errorDispatcher.add(
+      buildErrorReport(
+        throwable = throwable,
+        fatal = fatal,
+        timestamp = dateFormatter.format(Date()),
+        sessionId = evalSessionId(),
+        env = env,
+        sdkVersion = SDK_VERSION
+      )
+    )
+  }
+
+  // Returns the status code, or null when there's no response
+  private fun sendError(report: Map<String, Any>): Int? {
+    try {
+      val url = URL(apiURL?.replace(Regex("/event$"), "/error"))
+      val connection = url.openConnection() as HttpURLConnection
+      try {
+        connection.requestMethod = "POST"
+        connection.connectTimeout = ERROR_REQUEST_TIMEOUT
+        connection.readTimeout = ERROR_REQUEST_TIMEOUT
+        connection.setRequestProperty("App-Key", appKey)
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.doOutput = true
+        connection.outputStream.use { it.write(JSONObject(report).toString().toByteArray()) }
+        return connection.responseCode
+      } finally {
+        connection.disconnect()
+      }
+    } catch (e: Exception) {
+      println("Connection Error: ${e.message}")
+      return null
+    }
+  }
+
+  @Synchronized
+  private fun evalSessionId(): String {
+    val now = Date()
+    if (now.time - lastTouched.time > SESSION_TIMEOUT) {
+      sessionId = UUID.randomUUID()
+    }
+
+    lastTouched = now
+    return sessionId.toString().lowercase()
   }
 
   private fun getApiUrl(region: String, opts: InitOptions?): String? {

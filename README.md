@@ -22,7 +22,7 @@ dependencyResolutionManagement {
 Add the dependency to your module-level `build.gradle.kts` file:
 
 ```kotlin
-    implementation("com.github.aptabase:aptabase-kotlin:0.1.0")
+    implementation("com.github.aptabase:aptabase-kotlin:0.2.0")
 ```
 
 > [!NOTE]
@@ -79,5 +79,45 @@ Aptabase.instance.trackEvent("screen_view",
    )
 )
 ```
+
+## Error Reporting
+
+> Error reporting is in beta. Reports appear on the `Errors` page of your Aptabase dashboard.
+
+Use `trackError` to report errors you've caught and handled:
+
+```kotlin
+try {
+    doSomething()
+} catch (e: Exception) {
+    Aptabase.instance.trackError(e) // severity: error
+}
+```
+
+For errors your app can't recover from, mark the report as fatal:
+
+```kotlin
+Aptabase.instance.trackError(e, fatal = true) // severity: fatal
+```
+
+To also report uncaught exceptions, call it from your own handler, after initializing Aptabase:
+
+```kotlin
+val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
+Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+    // The app is terminated right after this, so give the report some time to be sent
+    val report = Aptabase.instance.trackError(throwable, fatal = true)
+    runCatching { report.get(3, TimeUnit.SECONDS) }
+    defaultHandler?.uncaughtException(thread, throwable)
+}
+```
+
+A few important notes about error reporting:
+
+1. Each report includes the error type, message, stack trace, severity (`error` or `fatal`), OS and app version.
+2. Reports are sent right away in the background. If the network or the server is unavailable, up to 25 are kept in memory and retried every 30 seconds; they're lost if the app is closed.
+3. Errors are only reported when you call `trackError`; uncaught exceptions, native crashes and ANRs are not captured automatically.
+4. Error types and stack traces are not readable in apps obfuscated with R8.
+5. Errors count against a separate monthly error quota. When the quota is exhausted, the server rejects new reports until it resets.
 
 For AI/LLM integration instructions, see [llms.txt](./llms.txt)
